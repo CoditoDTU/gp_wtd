@@ -1,0 +1,31 @@
+[project]
+name = "gp-wtd"
+version = "0.1.0"
+description = "Project to accelerate enzyme discovery using GPs and MOO"
+readme = "README.md"
+authors = [
+    { name = "CoditoDTU", email = "rogall@dtu.dk" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "ipykernel>=7.4.0",
+    "jax>=0.12.0.1",
+    "loguru>=0.7.3",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.4",
+    "pandas>=3.1.0",
+    "seaborn>=0.13.2",
+    "torch>=2.15.0",
+    "tqdm>=4.70.1",
+    "wandb>=0.31.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.3",
+]

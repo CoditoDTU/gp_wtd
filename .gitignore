@@ -1,0 +1,9 @@
+ideas.md
+__pycache__/
+.venv
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Mac OS-specific storage files
+.DS_Store
