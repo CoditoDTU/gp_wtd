@@ -11,3 +11,4 @@ __pycache__/
 data/data*
 data/processed/
 data/raw/
+logs/
