@@ -8,12 +8,21 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "evcouplings>=0.2.1",
     "ipykernel>=7.4.0",
+    "ipympl>=0.10.0",
     "jax>=0.12.0.1",
     "loguru>=0.7.3",
     "matplotlib>=3.11.2",
+    "mlflow>=3.18.0",
+    "moocore>=0.3.2",
     "numpy>=2.5.4",
+    "numpyro>=0.22.0",
+    "optax>=0.2.9",
     "pandas>=3.1.0",
+    "paretoset>=1.2.5",
+    "py3dmol>=3.0.0",
+    "requests>=2.34.2",
     "seaborn>=0.13.2",
     "torch>=2.15.0",
     "tqdm>=4.70.1",
@@ -29,3 +38,9 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.3",
 ]
+
+[tool.black]
+line-length = 100
+
+[tool.ruff]
+line-length = 100
