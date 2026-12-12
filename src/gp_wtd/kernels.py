@@ -12,7 +12,7 @@ def imq_kernel(
 ) -> Array:
     """
     Inverse multiquadratic kernel. This is the euclidean kernel selected for the project.
-    k(x,x') = [1 + || x - x'||^2_2]^-1, x in R^N and x' in R^M
+    k(x,x') = [1 + || x - x'||^2_2]^-1/2, x in R^N and x' in R^M
     Args:
         batch_embeddings (Array): x array with sequence embeddings.
         batch_embeddings_2 (Array): x' array with sequence embeddings.
@@ -22,8 +22,6 @@ def imq_kernel(
     Returns:
         Array: NxM Kernel of the sequences. (Square when covariance matrix))
     """
-    diff: Array = (
-        batch_embeddings[:, None, :] - batch_embeddings_2[None, :, :]
-    )  # Expand dims to get square matrix nxn x embedding dim
+    diff: Array = batch_embeddings[:, None, :] - batch_embeddings_2[None, :, :]  # Expand dims to get square matrix nxn x embedding dim
 
     return 1 / jnp.sqrt(1 + varepsilon**2 * jnp.sum(diff**2, axis=embedding_axis))
