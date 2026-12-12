@@ -23,6 +23,7 @@ from gp_wtd.qpots_utils import qPOTS
 from numpy.typing import NDArray
 import numpy as np
 
+jax.config.update("jax_enable_x64", True)
 # def main():
 
 #     logging.basicConfig(
@@ -109,8 +110,8 @@ def main():
 
     # Hyper parameters
 
-    NROUNDS: int = 2
-    BATCH: int = 1
+    NROUNDS: int = 5
+    BATCH: int = 2
     N_SEEDS: int = 1
     SEEDS: Array = jnp.arange(N_SEEDS)
     initial: int = 5
@@ -138,11 +139,12 @@ def main():
     # Embeddings:
 
     embeddings: dict = {
-        fitnesses[0]: jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/raw/adk_175_mpnnsol_reps_raw.npy"),
-        fitnesses[1]: jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/raw/adk_175_thermompnn_embeddings_raw.npy"),
-        fitnesses[2]: jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/raw/adk_175_esm2_embedddings_raw.npy"),
+        fitnesses[0]: jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_175_solmpnn_embedddings_normscaled.npy"),
+        fitnesses[1]: jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_175_tmpnn_embedddings_normscaled.npy"),
+        fitnesses[2]: jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_175_esm2_embedddings_normscaled.npy"),
     }
 
+    medians: Array = jnp.array([155.1, 153.9, 79.1])
     X_fake: Array = embeddings["thermostability"]  # This will change
 
     for seed in SEEDS:
@@ -150,13 +152,13 @@ def main():
         random_key = jax.random.key(seed=seed)
         key, subkey = jax.random.split(random_key)
 
-        initial_indices: Array = jax.random.choice(a=jnp.arange(sequence_pool.size), key=key, shape=(initial,))
+        initial_indices: Array = jax.random.choice(a=jnp.arange(sequence_pool.size), key=key, shape=(initial,), replace=False)
 
         train_indices: Array = initial_indices
         logging.info(f"Initial training indices:{train_indices}")
 
         for i in range(NROUNDS):
-
+            fitness_keys: Array = jax.random.split(subkey, num=len(fitnesses))
             test_indices: Array = jnp.array(compute_test_indices_seqs(train_indices, full_dataset=sequence_pool))
 
             k_posteriors_list: list = []
@@ -164,7 +166,7 @@ def main():
 
             logging.info(f"Beggining round {i + 1}")
 
-            for fitness in fitnesses:
+            for j, fitness in enumerate(fitnesses):
                 # 1. Data for each fitness
 
                 x_train: Array = embeddings[fitness][train_indices]
@@ -175,58 +177,37 @@ def main():
                 logging.debug(f"std of train labels: {y_train.mean(), y_train.std()}")
                 logging.debug(f"shape of train: {x_train.shape}")
                 logging.debug(f"shape of test:{x_test.shape}")
+                logging.debug(f"median distance:{medians[j]}")
 
-                x_train_normscaled: Array = batch_rescale(
-                    normalize_embeddings(x_train, batch_dimension=0),
-                    20,
-                    dataset_lengths[train_indices],
-                    0,
-                    0.1,
-                )
+                # Fit each GP:
 
-                x_test_normscaled: Array = batch_rescale(
-                    normalize_embeddings(x_test, batch_dimension=0),
-                    20,
-                    dataset_lengths[test_indices],
-                    0,
-                    0.1,
-                )
-
-                median_distance: Array = get_median_embeddings(x_train_normscaled)
-
-                logging.debug(f"median distance:{median_distance}")
-
-                # Fit each GP:ß
                 params_fitness: dict = {
-                    "varepsilon": 1 / median_distance,  # for the IMQ kernel
-                    "noise": 0.01,  # for the assay noise
+                    "varepsilon": jnp.log(1 / medians[j]),  # for the IMQ kernel
+                    "noise": jnp.log(0.01),  # for the assay noise
                 }
                 optimizer = optax.adam(learning_rate=LR)
                 opt_state = optimizer.init(params=params_fitness)
 
                 losses: list = []
-                logging.debug(f"params before training: {params_fitness}")
+                logging.debug(f"params before training: {constraint_parameters(params_fitness)}")
 
-                for j in range(STEPS):
-                    params_fitness, opt_state, loss = training_step(params_fitness, optimizer, opt_state, x_train_normscaled, y_train)
+                for k in range(STEPS):
+                    params_fitness, opt_state, loss = training_step(params_fitness, optimizer, opt_state, x_train, y_train)
                     losses.append(loss)
-                    params_fitness = constraint_parameters(params_fitness)
+
+                params_fitness: dict = constraint_parameters(params_fitness)
 
                 logging.debug(f"params after training: {params_fitness}")
 
                 # Compute posterior
 
                 k_train: Array = imq_kernel(
-                    batch_embeddings=x_train_normscaled,
-                    batch_embeddings_2=x_train_normscaled,
+                    batch_embeddings=x_train,
+                    batch_embeddings_2=x_train,
                     varepsilon=params_fitness["varepsilon"],
                 )
-                k_tt: Array = imq_kernel(
-                    batch_embeddings=x_train_normscaled, batch_embeddings_2=x_test_normscaled, varepsilon=params_fitness["varepsilon"]
-                )
-                k_test: Array = imq_kernel(
-                    batch_embeddings=x_test_normscaled, batch_embeddings_2=x_test_normscaled, varepsilon=params_fitness["varepsilon"]
-                )
+                k_tt: Array = imq_kernel(batch_embeddings=x_train, batch_embeddings_2=x_test, varepsilon=params_fitness["varepsilon"])
+                k_test: Array = imq_kernel(batch_embeddings=x_test, batch_embeddings_2=x_test, varepsilon=params_fitness["varepsilon"])
 
                 logging.debug(f"K train: {k_train.shape}")
                 logging.debug(f"K tt: {k_tt.shape}")
@@ -245,7 +226,7 @@ def main():
                 logging.debug(f"posterior variance: {k_D.shape}")
                 logging.debug(f"kernel: {jnp.diag(k_D).min()}")
 
-                f_star: Array = dist.MultivariateNormal(loc=mu_D, covariance_matrix=k_D).sample(subkey)
+                f_star: Array = dist.MultivariateNormal(loc=mu_D, covariance_matrix=k_D).sample(fitness_keys[j])
                 logging.debug(f"posterior sample shape :{f_star.shape}")
                 k_posteriors_list.append(f_star)
 
