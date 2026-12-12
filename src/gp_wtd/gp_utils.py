@@ -7,6 +7,7 @@ import jax
 import logging
 from gp_wtd.kernels import imq_kernel
 import optax
+from gp_wtd.data_utils import constraint_parameters
 
 
 # 1. Get Choleski factors for posterior and MLL
@@ -67,14 +68,16 @@ def compute_neg_mll(params: dict, x_train: Array, y_train_norm: Array) -> Array:
         float: Negative marginal log likelihood of the parameters.
 
     """
+    params_exp: dict = constraint_parameters(params)
+
     K: Array = imq_kernel(
         batch_embeddings=x_train,
         batch_embeddings_2=x_train,
         embedding_axis=-1,
-        varepsilon=params["varepsilon"],
+        varepsilon=params_exp["varepsilon"],
     )
 
-    L_choleski, alpha_choleski = get_choleski_factors(y_train_norm, K, params["noise"])
+    L_choleski, alpha_choleski = get_choleski_factors(y_train_norm, K, params_exp["noise"])
 
     mll: Array = (
         -0.5 * jnp.einsum("j,j ->", y_train_norm, alpha_choleski)
