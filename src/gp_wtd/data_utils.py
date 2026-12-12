@@ -9,8 +9,8 @@ import jax
 def constraint_parameters(params: dict) -> dict:
 
     return {
-        "varepsilon": jax.nn.softplus(params["varepsilon"]),
-        "noise": jax.nn.softplus(params["noise"]),
+        "varepsilon": jnp.exp(params["varepsilon"]),
+        "noise": jnp.exp(params["noise"]),
     }
 
 
@@ -23,12 +23,8 @@ def get_median_embeddings(embeddings: Array) -> Array:
     Returns:
         Array: median of the euclidean distance of the batch of embeddings.
     """
-    euclidean_distance: Array = jnp.sum(
-        (embeddings[:, None, :] - embeddings[None, :, :]) ** 2, axis=-1
-    )
-    pairwise_distances: Array = jnp.sqrt(
-        euclidean_distance[jnp.triu_indices(euclidean_distance.shape[0], k=1)]
-    )
+    euclidean_distance: Array = jnp.sum((embeddings[:, None, :] - embeddings[None, :, :]) ** 2, axis=-1)
+    pairwise_distances: Array = jnp.sqrt(euclidean_distance[jnp.triu_indices(euclidean_distance.shape[0], k=1)])
 
     return jnp.median(pairwise_distances)
 
@@ -70,9 +66,7 @@ def rescale_embedding(
     Returns:
         Array: re-scaled embedding function tensor ready for going into a euclidean kernel.
     """
-    scale_factor = alphabet_size ** (
-        (1 + epsilon) * sequence_length / jnp.size(embedding, axis=embedding_dimension)
-    )
+    scale_factor = alphabet_size ** ((1 + epsilon) * sequence_length / jnp.size(embedding, axis=embedding_dimension))
 
     return embedding * scale_factor
 
