@@ -11,10 +11,8 @@ from jax import vmap, random
 
 from gp_wtd.kernels import imq_kernel
 from gp_wtd.data_utils import (
-    normalize_embeddings,
     rescale_embedding,
     compute_test_indices_seqs,
-    get_median_embeddings,
     normalize_1D_array,
     constraint_parameters,
 )
@@ -101,10 +99,6 @@ logging.basicConfig(
 )
 logging.getLogger("jax").setLevel(logging.WARNING)
 
-# logger = logging.getLogger
-
-batch_rescale = vmap(fun=rescale_embedding, in_axes=(0, None, 0, None, None))
-
 
 def main():
 
@@ -119,7 +113,7 @@ def main():
     # MLE Hyperparameters:
     LR: float = 0.1
     noise: float = 0.1
-    STEPS: int = 50
+    STEPS: int = 100
 
     # 1. Loading all Data
 
@@ -158,7 +152,9 @@ def main():
         logging.info(f"Initial training indices:{train_indices}")
 
         for i in range(NROUNDS):
-            fitness_keys: Array = jax.random.split(subkey, num=len(fitnesses))
+
+            subkey, round_key = jax.random.split(subkey)
+            fitness_keys: Array = jax.random.split(round_key, num=len(fitnesses))
             test_indices: Array = jnp.array(compute_test_indices_seqs(train_indices, full_dataset=sequence_pool))
 
             k_posteriors_list: list = []
