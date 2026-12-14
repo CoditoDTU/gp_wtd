@@ -3,6 +3,13 @@ from jax import Array
 import logging
 import moocore
 
+"""
+All code for qPOTs has been based on the implementation of the code found in
+https://github.com/csdlpsu/qpots/blob/main/qpots/utils/utils.py
+
+Code was not strictly reused but logic is adapted to the current codebase
+"""
+
 
 def compute_maxmin_distance(set_a: Array, set_b: Array) -> Array:
     """
@@ -18,16 +25,12 @@ def compute_maxmin_distance(set_a: Array, set_b: Array) -> Array:
 
     squared_diff: Array = (set_a[:, None, :] - set_b) ** 2
 
-    pairwise_distance: Array = jnp.sqrt(
-        jnp.einsum("mnd->mn", squared_diff)
-    )  # Euclidean distance matrix
+    pairwise_distance: Array = jnp.sqrt(jnp.einsum("mnd->mn", squared_diff))  # Euclidean distance matrix
 
     return pairwise_distance
 
 
-def select_candidates(
-    X_star: Array, x_train: Array, q_batch: int = 1, default_mode: bool = True
-) -> Array:
+def select_candidates(X_star: Array, x_train: Array, q_batch: int = 1, default_mode: bool = True) -> Array:
     """
     Selects candidates according to maxmin distance between Pareto set and training points.
 
@@ -41,15 +44,11 @@ def select_candidates(
 
     """
     if q_batch > X_star.shape[0]:
-        raise ValueError(
-            "Batch size larger than pareto set, select lower value please."
-        )
+        raise ValueError("Batch size larger than pareto set, select lower value please.")
     pairwise_distances: Array = compute_maxmin_distance(X_star, x_train)
 
     if default_mode:
-        sorted_candidates_indices: Array = jnp.argsort(
-            jnp.min(pairwise_distances, axis=-1)
-        )
+        sorted_candidates_indices: Array = jnp.argsort(jnp.min(pairwise_distances, axis=-1))
 
         return sorted_candidates_indices[-q_batch:]
     else:
@@ -79,23 +78,15 @@ def qPOTS(
     """
 
     if q_batch > k_posteriors.shape[0]:
-        raise ValueError(
-            "Batch size q larger than actual test candidates. Please select a lower value."
-        )
+        raise ValueError("Batch size q larger than actual test candidates. Please select a lower value.")
 
-    pareto_indices: Array = jnp.where(
-        moocore.is_nondominated(k_posteriors, maximise=True)
-    )[0]
+    pareto_indices: Array = jnp.where(moocore.is_nondominated(k_posteriors, maximise=True))[0]
     # logging.debug("pareto indices:", pareto_indices)
     X_star: Array = sequences_space[x_test_indices][pareto_indices]
 
-    X_star_selected_indices: Array = select_candidates(
-        X_star, sequences_space[x_train_indices], q_batch=q_batch
-    )
+    X_star_selected_indices: Array = select_candidates(X_star, sequences_space[x_train_indices], q_batch=q_batch)
     # logging.debug("X_star selected candidates", X_star_selected_indices)
 
-    chosen_candidates_indices: Array = x_test_indices[
-        pareto_indices[X_star_selected_indices]
-    ]
+    chosen_candidates_indices: Array = x_test_indices[pareto_indices[X_star_selected_indices]]
 
     return chosen_candidates_indices
