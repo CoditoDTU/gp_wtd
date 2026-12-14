@@ -23,74 +23,6 @@ from numpy.typing import NDArray
 import numpy as np
 
 jax.config.update("jax_enable_x64", True)
-# def main():
-
-#     logging.basicConfig(
-#         filename="/Users/codito/Code/personal_projects/gp_wtd/logs/logs.log",
-#         encoding="utf-8",
-#         level=logging.DEBUG,
-#         filemode="w",
-#     )
-
-#     # 1. We load data: Re-scaled normalized embeddings
-#     dataset_embeddings: Array = jnp.load(
-#         file="/Users/codito/Code/personal_projects/gp_wtd/data/raw/rescaled_embeddings_test.npy"
-#     )
-
-#     # Load dataset with labels.
-#     df = pd.read_csv(
-#         "/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_ml_sol_dataset.csv",
-#     )
-
-#     sequence_pool: list = list(df["sequence"])
-
-#     fitness: dict = {
-#         "solubility": jnp.array(df["solubility"]),
-#         "thermostability": jnp.array(df["temperature"]),
-#         "kcat/km": jnp.array(df["log10_kcatkm"]),
-#     }
-
-#     raise NotImplementedError
-
-#     for i, seed in seeds:  # Results across seeds.
-
-#         key = jax.random.key(i)
-
-#         dataset: Array = []
-#         for round in rounds:  # Experimental rounds, should be low in number
-#             # 1) Acquire data selected from previous round: random, logp, potts model or qpots.
-
-#             F_star: Array = jnp.array([])  # R^nxk
-#             K_star: Array = jnp.array([])  # vector of kernels
-#             regret: list = list([])
-
-#             for i, fitness in fitnesses:
-#                 var_epsilon_list, sigma_list = get_hyperparameters(
-#                     fitness, dataset_round
-#                 )  # calculation of hyperparameters at each experimental round.
-
-#                 k_train: Array = imq_kernel(dataset_round(x), var_epsilon_list)
-#                 k_train, k_tt, k_test = get_kernels(x_train, x_test, var_epsilon_list)
-#                 L_factor, alpha_factor = get_choleski_factors(
-#                     y_train_norm=dataset_round(y), k_train=k_train
-#                 )
-#                 mu_D, sigma_D = compute_posterior(
-#                     L_choleski=L_factor,  # Actual posterior per fitness type.
-#                     alpha_choleski=alpha_factor,
-#                     k_tt=ktt,
-#                     k_test=ktest,
-#                 )
-#                 F_star.append(mu_D.T)
-#                 K_star.append(sigma_D)
-
-#         selected_x: Array = qpots(
-#             F_star, q_size
-#         )  # Decides which observations out of all we should pick
-#         dataset.append(selected_x)
-#         moor_regret_t = [f_true(selected_x) - F_star(selectedx)].mean()
-#         regret.append(moor_regret_t)
-#         # save_metrics() to plot afterwards.
-
 
 logging.basicConfig(
     filename="/Users/codito/Code/personal_projects/gp_wtd/logs/logs.log",
@@ -104,7 +36,7 @@ logging.getLogger("jax").setLevel(logging.WARNING)
 def main():
 
     # TYPE: Any of random, logprobs, qpots
-    TYPE: str = "random"
+    TYPE: str = "logprobs"
     # Hyper parameters
     NROUNDS: int = 5
     BATCH: int = 2
@@ -120,7 +52,6 @@ def main():
     # 1. Loading all Data
 
     df = pd.read_csv("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_ml_sol_dataset.csv").drop("Unnamed: 0", axis=1)
-
     fitnesses: list = ["solubility", "thermostability", "activity"]
 
     fitness_labels: dict = {
@@ -140,7 +71,8 @@ def main():
 
     sequence_pool: NDArray = np.asarray(df["sequence"], dtype=str)
     dataset_lengths: Array = jnp.array(np.loadtxt("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_175_lengths.txt"))
-
+    logprobs: Array = jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_175_progen2_logprobs.npy")
+    log_probs_sorted_ids: Array = jnp.argsort(a=logprobs, descending=True)
     # Embeddings:
 
     embeddings: dict = {
@@ -167,6 +99,7 @@ def main():
         coverage_regret_history: list = []
         adjusted_regret_history: list = []
         cum_adjusted_regret_history: list = []
+
         for i in range(NROUNDS):
 
             subkey, round_key = jax.random.split(subkey)
@@ -177,6 +110,9 @@ def main():
 
                 chosen_candidates: Array = jax.random.choice(key=round_key, a=test_indices, shape=(BATCH,), replace=False)
 
+            if TYPE == "logprobs":
+                chosen_candidates_unsorted: Array = test_indices[i * BATCH : (i + 1) * BATCH]
+                chosen_candidates: Array = log_probs_sorted_ids[chosen_candidates_unsorted]
             if TYPE == "qpots":
 
                 k_posteriors_list: list = []
@@ -209,7 +145,7 @@ def main():
                     losses: list = []
                     logging.debug(f"params before training: {constraint_parameters(params_fitness)}")
 
-                    for k in range(STEPS):
+                    for _ in range(STEPS):
                         params_fitness, opt_state, loss = training_step(params_fitness, optimizer, opt_state, x_train, y_train)
                         losses.append(loss)
 
