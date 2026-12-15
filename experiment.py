@@ -36,20 +36,23 @@ logging.getLogger("jax").setLevel(logging.WARNING)
 def main():
 
     # TYPE: Any of random, logprobs, qpots
-    TYPE: str = "logprobs"
+    TYPE: str = "qpots"
+
     # Hyper parameters
     NROUNDS: int = 5
-    BATCH: int = 2
-    N_SEEDS: int = 1
+    BATCH: int = 5
+    N_SEEDS: int = 20
     SEEDS: Array = jnp.arange(N_SEEDS)
     initial: int = 5
 
     # MLE Hyperparameters:
+
     LR: float = 0.1
     noise: float = 0.1
     STEPS: int = 100
 
     # 1. Loading all Data
+    distance_matrix_all: Array = jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/processed/distance_matrix.npy")
 
     df = pd.read_csv("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_ml_sol_dataset.csv").drop("Unnamed: 0", axis=1)
     fitnesses: list = ["solubility", "thermostability", "activity"]
@@ -73,8 +76,8 @@ def main():
     dataset_lengths: Array = jnp.array(np.loadtxt("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_175_lengths.txt"))
     logprobs: Array = jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_175_progen2_logprobs.npy")
     log_probs_sorted_ids: Array = jnp.argsort(a=logprobs, descending=True)
-    # Embeddings:
 
+    # Embeddings:
     embeddings: dict = {
         fitnesses[0]: jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_175_solmpnn_embedddings_normscaled.npy"),
         fitnesses[1]: jnp.load("/Users/codito/Code/personal_projects/gp_wtd/data/processed/adk_175_tmpnn_embedddings_normscaled.npy"),
@@ -82,7 +85,6 @@ def main():
     }
 
     medians: Array = jnp.array([155.1, 153.9, 79.1])
-    X_fake: Array = embeddings["thermostability"]  # This will change
 
     for seed in SEEDS:
 
@@ -191,12 +193,11 @@ def main():
 
                 chosen_candidates: Array = qPOTS(
                     k_posteriors=k_posteriors,
-                    sequences_space=X_fake,  # this has to change
+                    distance_matrix=distance_matrix_all,
                     x_train_indices=train_indices,
                     x_test_indices=test_indices,
                     q_batch=BATCH,
                 )
-
             logging.info(f"chosen candidates: {chosen_candidates}")
             logging.info(sequence_pool[chosen_candidates])
 
