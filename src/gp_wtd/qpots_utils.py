@@ -55,21 +55,85 @@ def select_candidates(X_star: Array, x_train: Array, q_batch: int = 1, default_m
         raise NotImplementedError("Not implemented yet")
 
 
+def k_custom(pareto_indices: Array, train_indices: Array, distance_matrix: Array) -> Array:
+    """
+    Returns custom kernel matrix where the diagonal values are inversely proportional
+    to the the sum of similarities between the candidate and the train dataset. these
+    similarities come from a pre-computed kernel or similarity matrix.
+
+    Args:
+        pareto_indices: (Array): Pareto candidates indices from the general dataset
+        train_indices(Array): Train indices
+        distance_matrix (Array): Similarity matrix of the whole dataset.
+
+    Returns:
+        Array: Similarity matrix with diagonal inversely proportional to pareto candidate's similarity to training set
+    """
+
+    pareto_matrix: Array = distance_matrix[jnp.ix_(pareto_indices, pareto_indices)]
+
+    pareto_train_sim_matrix: Array = distance_matrix[jnp.ix_(pareto_indices, train_indices)]
+
+    diag_values = train_indices.size * jnp.ones_like(pareto_indices) / jnp.einsum("pn -> p", pareto_train_sim_matrix)
+
+    return jnp.fill_diagonal(pareto_matrix, diag_values, inplace=False)
+
+
+def select_candidates_distance(k_custom: Array, q_batch: int) -> Array:
+    """
+    Selects recursively the top q candidates dissimilar to the training set
+    and the pareto front candidates.
+    1) gets the candidate with the highest diagonal (more dissimilar to the training set)
+    2) For picking next candidate, we identify the candidate that will give the highest
+    determinant with the current candidate selection. high determinant values represent
+    dissimilarity of the candidate with the previous selections.
+    3) repeat until obtaining q candidates.
+    Args:
+        k_custom: Custom similarity matrix
+        q_batch: amount of candidates to choose from
+    Returns:
+        Array: Array with selected indices of the pareto front
+    """
+    if q_batch > k_custom.shape[0]:
+        raise ValueError("Batch size larger than pareto set, select lower value please.")
+
+    candidates: Array = jnp.array([], dtype=int)
+    matrix_indices: Array = jnp.arange(k_custom.shape[0])
+
+    for i in range(q_batch):
+        if i == 0:
+            q_candidate: Array = jnp.argmax(jnp.diag(k_custom))
+        else:
+            indices_to_go: Array = matrix_indices[~jnp.isin(matrix_indices, candidates)]
+            expanded_candidate_indices: Array = jnp.tile(candidates, reps=(indices_to_go.size, 1))
+
+            candidates_matrix_indices: Array = jnp.concat((expanded_candidate_indices, indices_to_go[:, None]), axis=-1)
+
+            candidates_matrices: Array = jnp.array([k_custom[jnp.ix_(ix, ix)] for ix in candidates_matrix_indices])
+
+            candidates_determinants: Array = jnp.linalg.det(candidates_matrices)
+
+            q_candidate: Array = indices_to_go[jnp.argmax(candidates_determinants)]
+
+        candidates = jnp.append(candidates, q_candidate)
+
+    return candidates
+
+
 def qPOTS(
     k_posteriors: Array,
-    sequences_space: Array,  # This will become an str array.
+    distance_matrix: Array,
     x_train_indices: Array,
     x_test_indices: Array,
     q_batch: int = 1,
 ) -> Array:
     """
     qPOTS sampling. Acquisition function based on the probability of the candidates to be
-    pareto optimal. 1) Computes pareto front from posteriors 2) selects candidates according
-    to maxmin distance. 3) Repeats the process until the getting q samples.
-
+    pareto optimal. 1) Computes pareto front from posteriors 2) selects q candidates according
+    to their dissimilarity both to the training set and pareto candidates.
     Args:
         k_posteriors (Array): Array NxK, where N is the number of candidates being tested, and K is the numberof objective functions (biochemical properties).
-        sequence_space (Array): Pre-selected wild-type library 
+        distance_matrix (Array): Pre-computed DxD similarity matrix of whole Dataset to explore
         x_train_indices (Array): Array with the indices of observed points(embeddings R^nxd) from previous selection rounds.\
         x_test_indices (Array): Array with the indices of test set 
         q (int): Batch size of acquisition to make per round.
@@ -81,12 +145,11 @@ def qPOTS(
         raise ValueError("Batch size q larger than actual test candidates. Please select a lower value.")
 
     pareto_indices: Array = jnp.where(moocore.is_nondominated(k_posteriors, maximise=True))[0]
-    # logging.debug("pareto indices:", pareto_indices)
-    X_star: Array = sequences_space[x_test_indices][pareto_indices]
 
-    X_star_selected_indices: Array = select_candidates(X_star, sequences_space[x_train_indices], q_batch=q_batch)
-    # logging.debug("X_star selected candidates", X_star_selected_indices)
+    pareto_candidates_indices: Array = x_test_indices[pareto_indices]  # pareto indices from the 175 dataset
 
-    chosen_candidates_indices: Array = x_test_indices[pareto_indices[X_star_selected_indices]]
+    sim_matrix: Array = k_custom(pareto_candidates_indices, x_train_indices, distance_matrix)
 
-    return chosen_candidates_indices
+    selected_pareto_indices: Array = pareto_candidates_indices[select_candidates_distance(k_custom=sim_matrix, q_batch=q_batch)]
+
+    return selected_pareto_indices
